@@ -121,6 +121,19 @@ def load_model(
     return model
 
 
+def _blocked_next_tokens(token_ids: list[int], ngram_size: int) -> set[int]:
+    if ngram_size == 0 or len(token_ids) < ngram_size:
+        return set()
+
+    current_prefix = token_ids[-(ngram_size - 1) :] if ngram_size > 1 else []
+    blocked = set()
+    for start in range(len(token_ids) - ngram_size + 1):
+        ngram = token_ids[start : start + ngram_size]
+        if ngram[:-1] == current_prefix:
+            blocked.add(ngram[-1])
+    return blocked
+
+
 def generate_text(
     model: TinyTransformer,
     tokenizer: Tokenizer,
@@ -129,6 +142,7 @@ def generate_text(
     temperature: float = 1.0,
     top_k: int = 20,
     stop_after_sentences: int | None = None,
+    no_repeat_ngram_size: int = 3,
 ) -> str:
     """Generate a continuation and return the decoded prompt plus continuation."""
     if not prompt.strip():
@@ -137,6 +151,8 @@ def generate_text(
         raise ValueError("max_new_tokens must be zero or greater")
     if stop_after_sentences is not None and stop_after_sentences <= 0:
         raise ValueError("stop_after_sentences must be greater than zero")
+    if no_repeat_ngram_size < 0:
+        raise ValueError("no_repeat_ngram_size must be zero or greater")
     if not math.isfinite(temperature) or temperature <= 0:
         raise ValueError("temperature must be a finite number greater than zero")
     if top_k < 0:
@@ -167,6 +183,15 @@ def generate_text(
                 device=device,
             )
             next_token_logits = model(context)[0, -1] / temperature
+
+            blocked_tokens = _blocked_next_tokens(
+                token_ids, no_repeat_ngram_size
+            )
+            if blocked_tokens:
+                filtered_logits = next_token_logits.clone()
+                filtered_logits[list(blocked_tokens)] = float("-inf")
+                if torch.isfinite(filtered_logits).any():
+                    next_token_logits = filtered_logits
 
             if top_k:
                 count = min(top_k, next_token_logits.numel())
@@ -233,6 +258,12 @@ def _parse_args() -> argparse.Namespace:
         help="stop after this many generated sentence endings",
     )
     parser.add_argument(
+        "--no-repeat-ngram-size",
+        type=int,
+        default=3,
+        help="block repeated phrases of this many tokens; use 0 to disable (default: 3)",
+    )
+    parser.add_argument(
         "--embedding-dim",
         type=int,
         help="override the checkpoint embedding dimension if needed",
@@ -290,6 +321,7 @@ def main() -> None:
         temperature=args.temperature,
         top_k=args.top_k,
         stop_after_sentences=args.stop_after_sentences,
+        no_repeat_ngram_size=args.no_repeat_ngram_size,
     )
     print(generated_text)
 

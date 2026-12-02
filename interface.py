@@ -3,6 +3,7 @@ from tokenizer import Tokenizer
 
 MAX_NEW_TOKENS = 96
 SENTENCES_TO_GENERATE = 2
+NO_REPEAT_NGRAM_SIZE = 3
 
 
 def display_header():
@@ -82,6 +83,7 @@ def main():
                 prompt,
                 max_new_tokens=MAX_NEW_TOKENS,
                 stop_after_sentences=SENTENCES_TO_GENERATE,
+                no_repeat_ngram_size=NO_REPEAT_NGRAM_SIZE,
             )
             display_generated_text(generated_text)
 
